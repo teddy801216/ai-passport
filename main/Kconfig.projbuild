@@ -1,0 +1,109 @@
+menu "Mochi companion app"
+
+    config MOCHI_FAULT_NVS_ONCE
+        bool "Fail the first postcard NVS commit after boot (test injection)"
+        default n
+        help
+            TC-S1BLE-023 fault injection: the first flash_store after boot
+            reports failure to the sync logic (ACK(2), seq unchanged) and
+            recovers automatically; the next write commits normally.
+            Never enable this in release firmware.
+
+    config MOCHI_DEBUG_DUMP
+        bool "Stream rendered frames to the USB console (visual regression loop)"
+        default n
+        help
+            Visual loop Layer 1: wraps the esp_lcd render port and streams
+            every band as MODP v1 frames to the USB Serial/JTAG console.
+            Debug builds only - never enable in release firmware.
+
+    config MOCHI_DUMP_ON_BOOT
+        bool "Dump the boot scenes once, then disarm"
+        depends on MOCHI_DEBUG_DUMP
+        default y
+        help
+            Streams the boot scene(s) after the first render and then stops,
+            so the console stays quiet for normal operation.
+
+    config MOCHI_DEBUG_COLORPAGE
+        bool "Render the 5-color self-test page as the first boot scene"
+        default n
+        help
+            Red/green/blue/white/black 64-row bands. Boot dump of this page
+            lets the host decoder auto-judge RGB565 byte swap; a photo of it
+            judges panel polarity (INVERT_COLOR / MADCTL / BGR) and optics.
+
+    choice MOCHI_FAULT_LAST_CARD
+        prompt "last_card NVS fault injection (debug only, SPEC 7.5-2)"
+        default MOCHI_FAULT_LAST_CARD_NONE
+        help
+            Injects one bad last_card path on the boot flow so AC-03 /
+            AC-16 reproduce from the serial log. Never enable in release.
+
+        config MOCHI_FAULT_LAST_CARD_NONE
+            bool "none"
+        config MOCHI_FAULT_LAST_CARD_MISSING
+            bool "missing: first read reports NOT_FOUND"
+        config MOCHI_FAULT_LAST_CARD_GARBAGE
+            bool "garbage: first read returns value 0x03 (>=3 fallback)"
+        config MOCHI_FAULT_LAST_CARD_READ_ERROR
+            bool "read_error: first read fails"
+        config MOCHI_FAULT_LAST_CARD_WRITE_FAIL_ONCE
+            bool "write_fail_once: first last_card commit fails once"
+    endchoice
+
+    choice WIFISET_FAULT_STA
+        prompt "WiFi Setting STA fault injection (test only, WIFISET-V1 §4.7)"
+        default WIFISET_FAULT_STA_NONE
+        help
+            Test builds only: skip the real STA connect and inject one STA
+            failure result, so ws_fail_pass / ws_fail_notfound / ws_fail_other
+            reproduce without a wrong password or a missing AP. The release
+            build keeps this at none; the injection symbol
+            wifiset_fault_sta_arm must be absent from the release ELF (nm).
+
+        config WIFISET_FAULT_STA_NONE
+            bool "none (release)"
+        config WIFISET_FAULT_STA_PASS
+            bool "pass: inject reason 202 (wrong password -> ws_fail_pass)"
+        config WIFISET_FAULT_STA_NOTFOUND
+            bool "notfound: inject reason 201 (no AP -> ws_fail_notfound)"
+        config WIFISET_FAULT_STA_OTHER
+            bool "other: inject an out-of-table reason (-> ws_fail_other)"
+    endchoice
+
+    config MOCHI_FAULT_CARD_DISABLE_MASK
+        int "CARDHOME v0.6 available[4] mask to clear (bit0 Face, bit1 Clock, bit2 PokeMCP, bit3 WiFi)"
+        range 0 15
+        default 0
+        help
+            SPEC v0.6 §11 R2 / AC-03: the release build keeps all four
+            cards available (mask 0).  Test builds set 4 (PokeMCP) to
+            produce the preparing states S5 / S9 and the
+            `ui: home blocked sel=2` path on device.
+
+    config MOCHI_KEY_SCRIPT_ENABLE
+        bool "Inject a compile-time key script into the app input (debug)"
+        depends on MOCHI_DEBUG_DUMP
+        default n
+        help
+            SPEC 7.5-3: replays a fixed key sequence through the app input
+            path so the 10.4 cases reproduce from the serial log. The time
+            base is the first app task tick after boot.
+
+    config MOCHI_KEY_SCRIPT
+        string "Key script: ms:EV,ms:EV,... (EV=UP|DOWN|OK|LONG_OK)"
+        depends on MOCHI_KEY_SCRIPT_ENABLE
+        default "200:DOWN,800:UP,1600:OK,2600:LONG_OK"
+
+    config MOCHI_CLK_TEST
+        bool "CARDHOME v0.6 CARD_CLOCK test seam: clk# serial commands (debug)"
+        depends on MOCHI_DEBUG_DUMP
+        default n
+        help
+            CARD_CLOCK debug seam (SPEC v0.6 AC-16(e) / face-clock-v1 §5.3):
+            five commands on the USB Serial/JTAG console (clk# epoch / batt /
+            shift / flipcap / shot) plus the `clk-seam:` ack lines. The
+            release build must have no clk_seam_* symbol and no "clk#" literal.
+
+endmenu
