@@ -122,17 +122,19 @@ run_static_checks() {
             -o "${test_dir}/test_cardhome_v1"
         "${test_dir}/test_cardhome_v1"
     fi
-    # CARDHOME-V0.6 HOME_GRID renderer (SPEC v0.6 §7.1/§7.4): 4-card geometry,
-    # 6 states + palette whitelist, outside ring, partial == full + AC-13
-    # host draw account, 22 capture scenes, RAK-4 page regression.
-    if [[ -f tests/test_cardhome_v06.c ]]; then
+    # CARDHOME v2 BENTO home renderer (design-cardhome-v2 v0.4.1, RAK-42):
+    # 4 states AC-1..AC-8 (5-colour palette, title box, battery envelope,
+    # T8 tiles, T12/T9 ring 984+24, icons.json bit-exact, labels, footer),
+    # AC-9 partial == full + state diff boxes, AC-15 text metrics, 4 golden
+    # scenes (chv2_home_sel_*).
+    if [[ -f tests/test_cardhome_v2.c ]]; then
         "${CC:-cc}" -std=c11 -Wall -Wextra -Werror -Imain \
             -Itests/render_stubs \
-            tests/test_cardhome_v06.c main/app_render.c main/font_ui.c \
+            tests/test_cardhome_v2.c main/app_render.c main/font_ui.c \
             main/font_clock_56.c \
             main/wifi_sm.c main/wifi_qr.c main/qrcodegen.c \
-            -o "${test_dir}/test_cardhome_v06"
-        "${test_dir}/test_cardhome_v06"
+            -o "${test_dir}/test_cardhome_v2"
+        "${test_dir}/test_cardhome_v2"
     fi
     # CARDHOME-V0.6 CARD_CLOCK renderer (AC-16): font_clock_56 (12 glyphs /
     # 1,567 B), clock band y 110..166 + 5 cells, all 1,440 HH:MM strings,
