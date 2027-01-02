@@ -353,6 +353,80 @@ static void test_blocked(void)
     expect(s_saves == 1 && s_save_val == 3, "wifi entry writes sel=3 once");
 }
 
+/* ------------------- AC-11 blocked with available mask all 0 ------------ */
+
+static void test_blocked_all_zero(void)
+{
+    make_ctx();
+    ch_set_available(&s_ctx, 0x00u);           /* every card unavailable */
+    boot(CH_RESTORE_OK, 1, 0);
+    expect(s_ctx.avail == 0x00u, "available mask all 0");
+    expect(s_ctx.sel == 1 && s_ctx.state == CH_ST_HOME_GRID, "boot home");
+    uint32_t now = 0;
+    for (int k = 0; k < 4; k++) {
+        uint8_t sel = s_ctx.sel;
+        s_nlogs = 0;
+        now += 300;
+        tick1(now, CH_EV_OK);
+        char want[48];
+        snprintf(want, sizeof(want), "ui: home blocked sel=%u", (unsigned)sel);
+        expect(find_log("ui: home blocked", 0) == 1,
+               "AC-11 blocked line follows the key trace");
+        expect_log(find_log("ui: home blocked", 0), want,
+                   "AC-11 blocked log (mask all 0)");
+        expect(s_ctx.state == CH_ST_HOME_GRID && s_ctx.sel == sel,
+               "AC-11 blocked OK stays on the tile");
+        expect(s_out.render.kind == CH_RENDER_NONE,
+               "AC-11 blocked OK paints nothing");
+        expect(s_ctx.entered == 0 && !s_out.wifi_enter,
+               "AC-11 blocked OK enters nothing");
+        expect(s_saves == 0, "AC-11 blocked OK writes no NVS");
+        s_nlogs = 0;
+        now += 300;
+        tick1(now, CH_EV_DOWN);
+        expect(s_ctx.sel == (uint8_t)((sel + 1u) % 4u),
+               "DOWN still selects when all cards are unavailable");
+    }
+    expect(count_log("ui: open") == 0, "AC-11 all-zero: never opens a card");
+    expect(s_saves == 0, "AC-11 all-zero: never writes NVS");
+}
+
+/* ------------------ AC-14: 30 consecutive selects, zero effects ---------- */
+
+static void test_select_30(void)
+{
+    make_ctx();
+    boot(CH_RESTORE_MISSING, 0, 0);
+    uint32_t now = 0;
+    for (int i = 0; i < 30; i++) {
+        s_nlogs = 0;
+        now += 300;
+        tick1(now, (i % 2 == 0) ? CH_EV_DOWN : CH_EV_UP);
+        /* the pre-existing per-key trace line (v0.7 firmware, used by the
+         * SDET key-gap check) followed by exactly one ui: select line */
+        expect(s_nlogs == 2, "AC-14 select emits key trace + ui: select");
+        expect(find_log("ui: key=", 0) == 0, "AC-14 key trace line first");
+        expect(find_log("ui: select from=", 0) == 1,
+               "AC-14 the only other line is ui: select");
+        for (int k = 0; k < s_nlogs; k++) {
+            expect(strncmp(s_logs[k], "ui: key=", 8) == 0 ||
+                   strncmp(s_logs[k], "ui: select from=", 16) == 0,
+                   "AC-14 no other ui:/pm:/wifi:/clk:/face: line");
+        }
+        expect(s_ctx.state == CH_ST_HOME_GRID, "AC-14 stays HOME_GRID");
+        expect(s_out.render.kind == CH_RENDER_HOME_GRID &&
+               s_out.render.select && s_out.render.partial &&
+               s_out.render.measure,
+               "AC-14 select frame = partial measured home render");
+        expect(s_saves == 0, "AC-14 select writes no NVS");
+    }
+    expect(count_log("ui: open") == 0, "AC-14 no card is opened");
+    expect(count_log("face:") == 0 && count_log("clk:") == 0 &&
+           count_log("wf:") == 0 && count_log("pm:") == 0,
+           "AC-14 no card / radio log line");
+    expect(s_ctx.entered == 0, "AC-14 never entered a card");
+}
+
 /* ---------------------------- AC-06 long OK ------------------------------ */
 
 static void test_long_ok_home(void)
@@ -632,6 +706,8 @@ int main(void)
     test_select_cycle();
     test_open_back();
     test_blocked();
+    test_blocked_all_zero();
+    test_select_30();
     test_long_ok_home();
     test_dim_home();
     test_dim_card();
